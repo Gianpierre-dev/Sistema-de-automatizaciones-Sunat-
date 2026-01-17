@@ -1,0 +1,54 @@
+RUC	:	20557682261
+USUARIO	:	PANNEARM
+CLAVE 	:	Omegamar2055
+
+clave sol -> empresas -> (Accesos Directos): Consulta de Facturas y Notas Electrónicas.
+ 
+
+
+------------------X--------------
+primero Modulo : FACTURAS
+
+EMITIDAS: 
+facturas, NC,ND, RECHAZADAS Emitidas
+
+segundo modulo  FACTURAS 
+
+RECIBIDAS 
+
+Facturas, NC,ND Recbidas
+
+------------------X--------------
+Tercer Modulo Modulo : BOLETAS
+
+EMITIDAS: 
+BOLETAS, NC,ND, RECHAZADAS Emitidas
+
+CUARTA modulo  BOLETAS
+
+RECIBIDAS 
+
+BOLETAS, NC,ND Recbidas 
+
+-------------------X-------------
+QUINTO Modulo Modulo : GUIAS REMISION 
+
+EMITIDAS: 
+BOLETAS, NC,ND, RECHAZADAS Emitidas
+
+SEXTO modulo  BOLETAS
+
+RECIBIDAS 
+
+BOLETAS, NC,ND Recbidas
+-------------------X-------------
+SEPTIMO Modulo Modulo : GUIAS TRANSPORTISTA 
+
+EMITIDAS: 
+BOLETAS, NC,ND, RECHAZADAS Emitidas
+
+OCTAVO modulo  BOLETAS
+
+RECIBIDAS 
+
+BOLETAS, NC,ND Recbidas      
