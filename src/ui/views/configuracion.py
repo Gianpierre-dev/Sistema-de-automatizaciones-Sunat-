@@ -1,178 +1,287 @@
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QFrame, QFormLayout,
-    QMessageBox, QFileDialog, QGroupBox
+    QLineEdit, QPushButton, QFormLayout,
+    QMessageBox, QFileDialog, QListWidget,
+    QListWidgetItem, QDialog, QDialogButtonBox, QSizePolicy,
+    QScrollArea, QFrame
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 
 from src.config import settings
+from src.data.accounts import account_manager, Account
 
 
-class ConfiguracionView(QWidget):
-    def __init__(self, parent=None):
+class AccountDialog(QDialog):
+    """Diálogo para agregar/editar una empresa."""
+
+    def __init__(self, account: Account = None, parent=None):
         super().__init__(parent)
+        self.account = account
+        self.setWindowTitle("Editar Empresa" if account else "Nueva Empresa")
+        self.setMinimumWidth(400)
         self._setup_ui()
-        self._load_config()
 
     def _setup_ui(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(20)
+        layout.setSpacing(15)
 
-        # Título
-        title = QLabel("Configuración")
-        title.setFont(QFont("Arial", 24, QFont.Bold))
-        layout.addWidget(title)
+        form = QFormLayout()
+        form.setSpacing(12)
 
-        # Grupo: Credenciales SUNAT
-        group_sunat = QGroupBox("Credenciales SUNAT (Clave SOL)")
-        group_sunat.setStyleSheet("""
-            QGroupBox {
-                font-weight: bold;
-                border: 1px solid #ddd;
-                border-radius: 8px;
-                margin-top: 10px;
-                padding-top: 10px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                left: 15px;
-                padding: 0 5px;
-            }
-        """)
-        form_sunat = QFormLayout(group_sunat)
-        form_sunat.setContentsMargins(20, 30, 20, 20)
-        form_sunat.setSpacing(15)
+        self.txt_nombre = QLineEdit()
+        self.txt_nombre.setPlaceholderText("Nombre de la empresa (opcional)")
+        form.addRow("Nombre:", self.txt_nombre)
 
         self.txt_ruc = QLineEdit()
         self.txt_ruc.setPlaceholderText("Ej: 20123456789")
         self.txt_ruc.setMaxLength(11)
-        form_sunat.addRow("RUC:", self.txt_ruc)
+        form.addRow("RUC:", self.txt_ruc)
 
         self.txt_usuario = QLineEdit()
         self.txt_usuario.setPlaceholderText("Usuario SOL")
-        form_sunat.addRow("Usuario:", self.txt_usuario)
+        form.addRow("Usuario:", self.txt_usuario)
 
         self.txt_password = QLineEdit()
         self.txt_password.setPlaceholderText("Contraseña SOL")
         self.txt_password.setEchoMode(QLineEdit.Password)
-        form_sunat.addRow("Contraseña:", self.txt_password)
+        form.addRow("Contraseña:", self.txt_password)
 
-        # Botón para probar conexión
-        btn_test = QPushButton("🔗 Probar Conexión")
-        btn_test.clicked.connect(self._test_connection)
-        form_sunat.addRow("", btn_test)
+        layout.addLayout(form)
 
-        layout.addWidget(group_sunat)
+        # Botones
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Save | QDialogButtonBox.Cancel
+        )
+        buttons.accepted.connect(self._on_save)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
 
-        # Grupo: Directorio de datos
-        group_data = QGroupBox("Almacenamiento")
-        form_data = QFormLayout(group_data)
-        form_data.setContentsMargins(20, 30, 20, 20)
-        form_data.setSpacing(15)
+        # Cargar datos si es edición
+        if self.account:
+            self.txt_nombre.setText(self.account.nombre)
+            self.txt_ruc.setText(self.account.ruc)
+            self.txt_usuario.setText(self.account.usuario)
+            self.txt_password.setText(self.account.password)
 
-        dir_layout = QHBoxLayout()
+    def _on_save(self):
+        ruc = self.txt_ruc.text().strip()
+        usuario = self.txt_usuario.text().strip()
+        password = self.txt_password.text()
+
+        if not ruc or not usuario or not password:
+            QMessageBox.warning(self, "Datos incompletos", "RUC, usuario y contraseña son obligatorios.")
+            return
+
+        if len(ruc) != 11 or not ruc.isdigit():
+            QMessageBox.warning(self, "RUC inválido", "El RUC debe tener 11 dígitos.")
+            return
+
+        self.accept()
+
+    def get_data(self) -> dict:
+        return {
+            "nombre": self.txt_nombre.text().strip(),
+            "ruc": self.txt_ruc.text().strip(),
+            "usuario": self.txt_usuario.text().strip(),
+            "password": self.txt_password.text()
+        }
+
+
+class SectionHeader(QWidget):
+    """Header de sección con título claro."""
+    def __init__(self, title: str, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 10, 0, 5)
+
+        label = QLabel(title)
+        label.setFont(QFont("Arial", 12, QFont.Bold))
+        label.setStyleSheet("color: #aaa;")
+        layout.addWidget(label)
+
+        # Línea separadora
+        line = QFrame()
+        line.setFrameShape(QFrame.HLine)
+        line.setStyleSheet("background-color: #444;")
+        layout.addWidget(line, 1)
+
+
+class ConfiguracionView(QWidget):
+    accounts_updated = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._setup_ui()
+        self._load_accounts()
+
+    def _setup_ui(self):
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Scroll area
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(25, 20, 25, 20)
+        layout.setSpacing(15)
+
+        # Título
+        title = QLabel("Configuración")
+        title.setFont(QFont("Arial", 22, QFont.Bold))
+        layout.addWidget(title)
+
+        # ===== SECCIÓN: EMPRESAS =====
+        layout.addWidget(SectionHeader("EMPRESAS (CLAVE SOL)"))
+
+        # Lista de empresas
+        self.list_empresas = QListWidget()
+        self.list_empresas.setMinimumHeight(180)
+        self.list_empresas.setMaximumHeight(250)
+        self.list_empresas.setAlternatingRowColors(True)
+        self.list_empresas.itemDoubleClicked.connect(self._on_edit_account)
+        layout.addWidget(self.list_empresas)
+
+        # Botones de gestión
+        btn_layout = QHBoxLayout()
+        btn_layout.setSpacing(10)
+
+        btn_agregar = QPushButton("+ AGREGAR")
+        btn_agregar.setMinimumHeight(35)
+        btn_agregar.clicked.connect(self._on_add_account)
+        btn_layout.addWidget(btn_agregar)
+
+        btn_editar = QPushButton("EDITAR")
+        btn_editar.setMinimumHeight(35)
+        btn_editar.clicked.connect(self._on_edit_account)
+        btn_layout.addWidget(btn_editar)
+
+        btn_eliminar = QPushButton("ELIMINAR")
+        btn_eliminar.setMinimumHeight(35)
+        btn_eliminar.clicked.connect(self._on_delete_account)
+        btn_layout.addWidget(btn_eliminar)
+
+        btn_layout.addStretch()
+        layout.addLayout(btn_layout)
+
+        # Espaciador
+        layout.addSpacing(20)
+
+        # ===== SECCIÓN: ALMACENAMIENTO =====
+        layout.addWidget(SectionHeader("ALMACENAMIENTO"))
+
+        # Directorio de datos
+        dir_form = QFormLayout()
+        dir_form.setSpacing(10)
+
+        dir_widget = QWidget()
+        dir_layout = QHBoxLayout(dir_widget)
+        dir_layout.setContentsMargins(0, 0, 0, 0)
+        dir_layout.setSpacing(10)
+
         self.txt_data_dir = QLineEdit()
         self.txt_data_dir.setReadOnly(True)
-        dir_layout.addWidget(self.txt_data_dir)
+        self.txt_data_dir.setText(str(settings.data_dir))
+        self.txt_data_dir.setMinimumHeight(35)
+        dir_layout.addWidget(self.txt_data_dir, 1)
 
-        btn_browse = QPushButton("📁 Examinar")
+        btn_browse = QPushButton("EXAMINAR")
+        btn_browse.setMinimumHeight(35)
+        btn_browse.setMinimumWidth(100)
         btn_browse.clicked.connect(self._browse_directory)
         dir_layout.addWidget(btn_browse)
 
-        form_data.addRow("Directorio de datos:", dir_layout)
+        dir_form.addRow("Directorio:", dir_widget)
+        layout.addLayout(dir_form)
 
-        layout.addWidget(group_data)
-
-        # Botones de acción
-        buttons_layout = QHBoxLayout()
-        buttons_layout.addStretch()
-
-        btn_cancel = QPushButton("Cancelar")
-        btn_cancel.setMinimumWidth(100)
-        btn_cancel.clicked.connect(self._load_config)
-        buttons_layout.addWidget(btn_cancel)
-
-        btn_save = QPushButton("💾 Guardar")
-        btn_save.setMinimumWidth(100)
-        btn_save.setStyleSheet("""
-            QPushButton {
-                background-color: #0066cc;
-                color: white;
-                border: none;
-                border-radius: 5px;
-                padding: 10px 20px;
-                font-weight: bold;
-            }
-            QPushButton:hover { background-color: #0055aa; }
-        """)
-        btn_save.clicked.connect(self._save_config)
-        buttons_layout.addWidget(btn_save)
-
-        layout.addLayout(buttons_layout)
         layout.addStretch()
 
-    def _load_config(self):
-        """Carga la configuración actual."""
-        self.txt_ruc.setText(settings.sunat_ruc)
-        self.txt_usuario.setText(settings.sunat_user)
-        self.txt_password.setText(settings.sunat_password)
-        self.txt_data_dir.setText(str(settings.data_dir))
+        scroll.setWidget(content)
+        main_layout.addWidget(scroll)
 
-    def _save_config(self):
-        """Guarda la configuración en el archivo .env."""
-        try:
-            env_content = f"""# Credenciales SUNAT (Clave SOL)
-SUNAT_RUC={self.txt_ruc.text()}
-SUNAT_USER={self.txt_usuario.text()}
-SUNAT_PASSWORD={self.txt_password.text()}
+    def _load_accounts(self):
+        """Carga las cuentas en la lista."""
+        self.list_empresas.clear()
+        for acc in account_manager.accounts:
+            item = QListWidgetItem(f"{acc.display_name}  •  Usuario: {acc.usuario}")
+            self.list_empresas.addItem(item)
 
-# Configuración de la aplicación
-APP_DEBUG=false
-DATA_DIR={self.txt_data_dir.text()}
-"""
-            from src.config import BASE_DIR
-            env_path = BASE_DIR / ".env"
+        if not account_manager.accounts:
+            item = QListWidgetItem("  No hay empresas configuradas. Haz clic en AGREGAR.")
+            item.setFlags(item.flags() & ~Qt.ItemIsSelectable)
+            self.list_empresas.addItem(item)
 
-            with open(env_path, "w") as f:
-                f.write(env_content)
-
-            QMessageBox.information(
-                self,
-                "Configuración guardada",
-                "La configuración se ha guardado correctamente.\n"
-                "Reinicia la aplicación para aplicar los cambios."
+    def _on_add_account(self):
+        """Abre diálogo para agregar empresa."""
+        dialog = AccountDialog(parent=self)
+        if dialog.exec() == QDialog.Accepted:
+            data = dialog.get_data()
+            account_manager.add(
+                ruc=data["ruc"],
+                usuario=data["usuario"],
+                password=data["password"],
+                nombre=data["nombre"]
             )
-        except Exception as e:
-            QMessageBox.critical(
-                self,
-                "Error",
-                f"Error al guardar la configuración:\n{str(e)}"
+            self._load_accounts()
+            self.accounts_updated.emit()
+            QMessageBox.information(self, "Listo", f"Empresa {data['ruc']} agregada")
+
+    def _on_edit_account(self):
+        """Abre diálogo para editar empresa."""
+        index = self.list_empresas.currentRow()
+        account = account_manager.get(index)
+
+        if not account:
+            QMessageBox.warning(self, "Selección", "Selecciona una empresa para editar.")
+            return
+
+        dialog = AccountDialog(account=account, parent=self)
+        if dialog.exec() == QDialog.Accepted:
+            data = dialog.get_data()
+            account_manager.update(
+                index=index,
+                ruc=data["ruc"],
+                usuario=data["usuario"],
+                password=data["password"],
+                nombre=data["nombre"]
             )
+            self._load_accounts()
+            self.accounts_updated.emit()
+            QMessageBox.information(self, "Listo", f"Empresa {data['ruc']} actualizada")
+
+    def _on_delete_account(self):
+        """Elimina la empresa seleccionada."""
+        index = self.list_empresas.currentRow()
+        account = account_manager.get(index)
+
+        if not account:
+            QMessageBox.warning(self, "Selección", "Selecciona una empresa para eliminar.")
+            return
+
+        reply = QMessageBox.question(
+            self,
+            "Confirmar",
+            f"¿Eliminar {account.display_name}?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No
+        )
+
+        if reply == QMessageBox.Yes:
+            account_manager.remove(index)
+            self._load_accounts()
+            self.accounts_updated.emit()
 
     def _browse_directory(self):
         """Abre diálogo para seleccionar directorio de datos."""
         directory = QFileDialog.getExistingDirectory(
             self,
-            "Seleccionar directorio de datos",
+            "Seleccionar directorio",
             self.txt_data_dir.text()
         )
         if directory:
             self.txt_data_dir.setText(directory)
-
-    def _test_connection(self):
-        """Prueba la conexión con SUNAT."""
-        if not self.txt_ruc.text() or not self.txt_usuario.text() or not self.txt_password.text():
-            QMessageBox.warning(
-                self,
-                "Datos incompletos",
-                "Por favor, ingresa RUC, usuario y contraseña."
-            )
-            return
-
-        QMessageBox.information(
-            self,
-            "En desarrollo",
-            "La prueba de conexión está en desarrollo."
-        )

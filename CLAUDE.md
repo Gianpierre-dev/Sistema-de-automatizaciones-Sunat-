@@ -10,17 +10,17 @@ Sistema de automatización para la gestión de documentos tributarios electróni
 
 | Componente | Tecnología |
 |------------|------------|
-| UI | PySide6 + Qt Material |
-| Scraping | Playwright (async) |
+| UI | PySide6 + Qt Material (tema dark_blue) |
+| Scraping | Playwright (async, headless Chromium) |
 | Base de datos | SQLite + SQLAlchemy |
 | Parser XML | lxml (UBL 2.1) |
-| Configuración | python-dotenv + pydantic |
+| Configuración | python-dotenv + pydantic-settings |
 | Empaquetado | PyInstaller |
 
 ## Setup Rápido
 
 ```bash
-# Opción 1: Ejecutar setup automático
+# Opción 1: Ejecutar setup automático (Windows)
 setup.bat
 
 # Opción 2: Manual
@@ -40,96 +40,117 @@ python main.py
 # Capturar selectores de SUNAT (abre navegador + genera código)
 python scripts/codegen.py
 
-# Inspeccionar elementos de SUNAT
-python scripts/inspector.py
-
 # Probar login con credenciales de .env
 python scripts/test_login.py
-
-# Capturar screenshots del flujo
-python scripts/capture_flow.py
 
 # Empaquetar como .exe
 pyinstaller --onefile --windowed --name="SUNAT-Automatizador" main.py
 ```
 
-## Scripts de Desarrollo
+## Arquitectura
 
-| Script | Descripción |
-|--------|-------------|
-| `scripts/codegen.py` | Abre SUNAT, navegas manualmente, genera código Python con selectores |
-| `scripts/inspector.py` | Abre navegador con DevTools para inspeccionar elementos |
-| `scripts/test_login.py` | Prueba el login con las credenciales del .env |
-| `scripts/capture_flow.py` | Toma screenshots y guarda HTML de cada página |
-
-## Arquitectura del Proyecto
-
+### Estructura del Proyecto
 ```
 src/
-├── ui/                     # Interfaz gráfica PySide6
-│   ├── main_window.py      # Ventana principal
-│   ├── components/         # Widgets reutilizables (sidebar, etc.)
-│   └── views/              # Vistas de cada módulo
+├── config.py               # Settings (pydantic), TipoDocumento, MODULOS
+├── ui/
+│   ├── main_window.py      # QStackedWidget con todas las vistas
+│   ├── components/sidebar.py
+│   └── views/
+│       ├── base_view.py    # BaseDocumentView (template para módulos)
+│       ├── dashboard.py    # Estadísticas
+│       └── facturas.py, boletas.py, guias.py, configuracion.py
 ├── core/
-│   ├── scraper/            # Automatización SUNAT
-│   │   ├── browser.py      # Manejo de Playwright
-│   │   ├── auth.py         # Login con Clave SOL
-│   │   └── downloader.py   # Descarga de documentos
-│   ├── parser/
-│   │   └── ubl.py          # Parser XML UBL 2.1
-│   └── organizer/
-│       └── classifier.py   # Clasificación de documentos
-├── data/
-│   ├── models.py           # Modelos SQLAlchemy
-│   └── database.py         # Conexión a BD
-├── workers/
-│   └── scraper_worker.py   # QThread para scraping async
-└── config.py               # Configuración (pydantic-settings)
+│   ├── scraper/
+│   │   ├── browser.py      # SunatBrowser (Playwright wrapper)
+│   │   ├── auth.py         # SunatAuth (login OAuth2 Clave SOL)
+│   │   └── downloader.py   # DocumentDownloader
+│   ├── parser/ubl.py       # UBLParser (namespaces CBC, CAC, etc.)
+│   └── organizer/classifier.py  # DocumentClassifier
+└── workers/scraper_worker.py    # ScraperWorker (QThread)
 scripts/
-├── codegen.py              # Generador de código Playwright
-├── inspector.py            # Inspector de elementos
-├── test_login.py           # Test de autenticación
-├── capture_flow.py         # Captura de flujo con screenshots
-└── generated_code.py       # Código generado por codegen (gitignore)
+├── codegen.py              # playwright codegen para capturar selectores
+└── test_login.py           # Prueba de autenticación
 ```
+
+### Flujo de Datos UI ↔ Scraper
+```
+Vista (BaseDocumentView)
+    ↓ btn_descargar.clicked
+ScraperWorker (QThread)
+    ↓ asyncio.run(_run_async)
+SunatBrowser.start() → SunatAuth.login() → DocumentDownloader.descargar_documentos()
+    ↓ Signal: progress(int, str), document_found(dict), finished(bool, str)
+Vista.set_progress() / Vista.load_documents()
+```
+
+### Señales del ScraperWorker
+- `progress(int, str)` - Porcentaje y mensaje
+- `finished(bool, str)` - Éxito y resultado
+- `document_found(dict)` - Documento individual
+- `error(str)` - Mensaje de error
 
 ## Módulos del Sistema
 
-| Módulo | Tipo | Dirección |
-|--------|------|-----------|
-| 1 | Facturas | Emitidas (incluye NC, ND, Rechazadas) |
+Los módulos están definidos en `src/config.py:MODULOS`:
+
+| ID | Tipo | Dirección |
+|----|------|-----------|
+| 1 | Facturas | Emitidas |
 | 2 | Facturas | Recibidas |
 | 3 | Boletas | Emitidas |
 | 4 | Boletas | Recibidas |
 | 5 | Guías de Remisión | Emitidas |
 | 6 | Guías de Remisión | Recibidas |
-| 7 | Guías de Transportista | Emitidas |
-| 8 | Guías de Transportista | Recibidas |
+| 7 | Guías Transportista | Emitidas |
+| 8 | Guías Transportista | Recibidas |
 
-**Subtipos:** NC = Nota de Crédito, ND = Nota de Débito
+**Tipos de documento** (`TipoDocumento`): FACTURA=01, BOLETA=03, NOTA_CREDITO=07, NOTA_DEBITO=08, GUIA_REMISION=09, GUIA_TRANSPORTISTA=31
 
 ## Flujo de Desarrollo de Selectores
+
+Los selectores CSS de SUNAT cambian periódicamente. Para actualizarlos:
 
 1. Ejecutar `python scripts/codegen.py`
 2. Navegar por SUNAT manualmente (login, consultas, descargas)
 3. Cerrar el navegador
 4. Revisar `scripts/generated_code.py` con los selectores capturados
-5. Copiar los selectores a `src/core/scraper/auth.py` y `downloader.py`
+5. Actualizar selectores en `src/core/scraper/auth.py` (líneas 27-34) y `downloader.py`
+
+**IMPORTANTE:** Los selectores en `auth.py` marcados con TODO necesitan verificación:
+- `SELECTOR_MENU_LOGGED` y `SELECTOR_LOGOUT` son placeholders
 
 ## Configuración
 
-Crear archivo `.env` basado en `.env.example`:
-
+Archivo `.env`:
 ```env
 SUNAT_RUC=20123456789
 SUNAT_USER=usuario_sol
 SUNAT_PASSWORD=clave_sol
 DATA_DIR=./data
+APP_DEBUG=false
 ```
+
+URLs configuradas en `config.py`:
+- Menu: `https://e-menu.sunat.gob.pe/cl-ti-itmenu/MenuInternet.htm`
+- OAuth2: `https://api-seguridad.sunat.gob.pe/v1/clientessol/.../oauth2/loginMenuSol`
 
 ## Patrones de Código
 
-- **UI**: Patrón MVP (Model-View-Presenter)
-- **Scraping**: Async con Playwright, ejecutado en QThread
-- **Base de datos**: Repository pattern con SQLAlchemy
-- **Señales Qt**: Comunicación entre worker y UI mediante Signal/Slot
+### UI: Herencia de BaseDocumentView
+Todas las vistas de documentos heredan de `BaseDocumentView` que provee:
+- Filtros de fecha (date_desde, date_hasta)
+- Campo de búsqueda
+- Tabla con columnas estándar
+- Barra de progreso
+- Métodos `_on_descargar()` y `_on_filtrar()` para sobrescribir
+
+### Async en Qt
+El scraping async se ejecuta en QThread usando `asyncio.run()`:
+```python
+def run(self):
+    asyncio.run(self._run_async())
+```
+
+### Organización de Archivos Descargados
+El `DocumentClassifier` organiza en: `data/{ruc}/{tipo}/{direccion}/{año}/{mes}/`

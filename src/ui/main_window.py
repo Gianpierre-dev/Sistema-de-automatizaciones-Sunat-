@@ -65,6 +65,14 @@ class MainWindow(QMainWindow):
 
     def _connect_signals(self):
         self.sidebar.menu_clicked.connect(self._on_menu_clicked)
+        # Conectar actualización de cuentas
+        config_view = self.views.get("configuracion")
+        if config_view:
+            config_view.accounts_updated.connect(self.sidebar.refresh_accounts)
+        # Conectar navegación desde dashboard
+        dashboard = self.views.get("dashboard")
+        if dashboard:
+            dashboard.navigate_to.connect(self._on_menu_clicked)
 
     def _on_menu_clicked(self, menu_id: str):
         if menu_id in self.views:
