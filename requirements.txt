@@ -8,6 +8,9 @@ playwright>=1.40.0
 # Database
 SQLAlchemy>=2.0.0
 
+# Security
+cryptography>=42.0.0
+
 # XML/Data Processing
 lxml>=5.0.0
 pandas>=2.0.0

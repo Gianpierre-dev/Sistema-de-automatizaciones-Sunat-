@@ -1,93 +1,107 @@
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
-    QStackedWidget, QMessageBox
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QLabel, QComboBox, QTabWidget, QMessageBox, QSizePolicy
 )
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QFont
 
-from src.ui.components.sidebar import Sidebar
-from src.ui.views.dashboard import DashboardView
-from src.ui.views.facturas import FacturasView
-from src.ui.views.boletas import BoletasView
-from src.ui.views.guias import GuiasRemisionView, GuiasTransportistaView
-from src.ui.views.configuracion import ConfiguracionView
+from src.data.accounts import account_manager
 from src.data.database import init_db
+from src.ui.views.consulta_view import ConsultaView
+from src.ui.views.cuentas_view import CuentasView
+from src.ui.views.ajustes_view import AjustesView
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("SUNAT Automatizador")
-        self.setMinimumSize(1200, 700)
+        self.setMinimumSize(800, 600)
+        self.resize(1100, 700)
 
-        # Inicializar base de datos
         init_db()
-
-        # Setup UI
         self._setup_ui()
         self._connect_signals()
 
     def _setup_ui(self):
-        # Widget central
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
+        central = QWidget()
+        self.setCentralWidget(central)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        # Layout principal horizontal
-        main_layout = QHBoxLayout(central_widget)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
+        # === HEADER ===
+        header = QWidget()
+        header.setFixedHeight(56)
+        header.setStyleSheet("background-color: #FFFFFF; border-bottom: 1px solid #E5E7EB;")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 0, 20, 0)
+        header_layout.setSpacing(16)
 
-        # Sidebar
-        self.sidebar = Sidebar()
-        main_layout.addWidget(self.sidebar)
+        # App name
+        app_name = QLabel("SUNAT Automatizador")
+        app_name.setFont(QFont("Segoe UI", 15, QFont.Bold))
+        app_name.setStyleSheet("color: #111827; border: none;")
+        header_layout.addWidget(app_name)
 
-        # Contenedor de vistas (stacked widget)
-        self.stacked_widget = QStackedWidget()
-        main_layout.addWidget(self.stacked_widget, 1)
+        header_layout.addStretch()
 
-        # Crear vistas
-        self.views = {
-            "dashboard": DashboardView(),
-            "facturas_emitidas": FacturasView(modulo=1, titulo="Facturas Emitidas"),
-            "facturas_recibidas": FacturasView(modulo=2, titulo="Facturas Recibidas"),
-            "boletas_emitidas": BoletasView(modulo=3, titulo="Boletas Emitidas"),
-            "boletas_recibidas": BoletasView(modulo=4, titulo="Boletas Recibidas"),
-            "guias_remision_emitidas": GuiasRemisionView(modulo=5, titulo="Guías de Remisión Emitidas"),
-            "guias_remision_recibidas": GuiasRemisionView(modulo=6, titulo="Guías de Remisión Recibidas"),
-            "guias_transportista_emitidas": GuiasTransportistaView(modulo=7, titulo="Guías Transportista Emitidas"),
-            "guias_transportista_recibidas": GuiasTransportistaView(modulo=8, titulo="Guías Transportista Recibidas"),
-            "configuracion": ConfiguracionView(),
-        }
+        # Account selector
+        acc_label = QLabel("Cuenta:")
+        acc_label.setStyleSheet("color: #6B7280; font-size: 12px; border: none;")
+        header_layout.addWidget(acc_label)
 
-        # Agregar vistas al stacked widget
-        for view in self.views.values():
-            self.stacked_widget.addWidget(view)
+        self.combo_accounts = QComboBox()
+        self.combo_accounts.setMinimumWidth(220)
+        self.combo_accounts.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        header_layout.addWidget(self.combo_accounts)
+
+        layout.addWidget(header)
+
+        # === TABS ===
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+
+        self.consulta_view = ConsultaView()
+        self.cuentas_view = CuentasView()
+        self.ajustes_view = AjustesView()
+
+        self.tabs.addTab(self.consulta_view, "Consulta")
+        self.tabs.addTab(self.cuentas_view, "Cuentas")
+        self.tabs.addTab(self.ajustes_view, "Ajustes")
+
+        layout.addWidget(self.tabs)
+
+        self._refresh_accounts()
 
     def _connect_signals(self):
-        self.sidebar.menu_clicked.connect(self._on_menu_clicked)
-        # Conectar actualización de cuentas
-        config_view = self.views.get("configuracion")
-        if config_view:
-            config_view.accounts_updated.connect(self.sidebar.refresh_accounts)
-        # Conectar navegación desde dashboard
-        dashboard = self.views.get("dashboard")
-        if dashboard:
-            dashboard.navigate_to.connect(self._on_menu_clicked)
+        self.combo_accounts.currentIndexChanged.connect(self._on_account_changed)
+        self.cuentas_view.accounts_updated.connect(self._refresh_accounts)
 
-    def _on_menu_clicked(self, menu_id: str):
-        if menu_id in self.views:
-            view = self.views[menu_id]
-            self.stacked_widget.setCurrentWidget(view)
+    def _on_account_changed(self, index: int):
+        if index >= 0:
+            account_manager.set_active(index)
+
+    def _refresh_accounts(self):
+        self.combo_accounts.blockSignals(True)
+        self.combo_accounts.clear()
+        accounts = account_manager.accounts
+        if accounts:
+            for acc in accounts:
+                self.combo_accounts.addItem(acc.display_name)
+            self.combo_accounts.setCurrentIndex(account_manager.active_index)
+        else:
+            self.combo_accounts.addItem("Sin cuentas - ve a Cuentas")
+        self.combo_accounts.blockSignals(False)
 
     def closeEvent(self, event):
         reply = QMessageBox.question(
             self,
             "Confirmar salida",
-            "¿Estás seguro de que deseas salir?",
+            "Cerrar la aplicacion?",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No
         )
-
         if reply == QMessageBox.Yes:
             event.accept()
         else:

@@ -8,7 +8,11 @@
       "Bash(venv/Scripts/playwright install:*)",
       "Bash(venv/Scripts/python:*)",
       "Bash(python -c:*)",
-      "Bash(python -m py_compile:*)"
+      "Bash(python -m py_compile:*)",
+      "Bash(ls -la \"C:\\\\dev\\\\work\\\\Sistema-de-automatizaciones-Sunat-\\\\src\\\\data\"\" 2>/dev/null || echo \"Directory does not exist \")",
+      "Bash(venv/Scripts/pip show:*)",
+      "Bash(ls:*)",
+      "mcp__plugin_playwright_playwright__browser_take_screenshot"
     ]
   }
 }
